@@ -83,6 +83,7 @@ export function installAnnotation({ stage, video, zoom, getCurrent, showToast, t
   let pendingPoints = [];
   let activePointerId = null;
   let flushRaf = 0;
+  let redrawRaf = 0;
   let syncRaf = 0;
   let pendingTimer = null;
   let canvasW = 0;
@@ -108,6 +109,10 @@ export function installAnnotation({ stage, video, zoom, getCurrent, showToast, t
     for (const stroke of strokes) drawStroke(ctx, stroke, canvasW, canvasH);
     if (activeStroke) drawStroke(ctx, activeStroke, canvasW, canvasH);
     ctx.restore();
+  }
+
+  function scheduleRedraw() {
+    if (!redrawRaf) redrawRaf = requestAnimationFrame(() => { redrawRaf = 0; redraw(); });
   }
 
   function syncCanvas() {
@@ -193,6 +198,7 @@ export function installAnnotation({ stage, video, zoom, getCurrent, showToast, t
     if (!point) return;
     event.stopPropagation();
     event.preventDefault();
+    stage.focus?.({ preventScroll: true });
     activePointerId = event.pointerId;
     try { canvas.setPointerCapture(event.pointerId); } catch {}
     const id = (strokeId = (strokeId + 1) & 0xffff) || 1;
@@ -203,7 +209,7 @@ export function installAnnotation({ stage, video, zoom, getCurrent, showToast, t
       strokeId: id, tool, colorIdx, width,
       x: point.x, y: point.y,
     }));
-    redraw();
+    scheduleRedraw();
   }
 
   function onPointerMove(event) {
@@ -217,19 +223,23 @@ export function installAnnotation({ stage, video, zoom, getCurrent, showToast, t
     activeStroke.points.push(point);
     pendingPoints.push(point);
     if (!flushRaf) flushRaf = requestAnimationFrame(flushPoints);
-    redraw();
+    scheduleRedraw();
+  }
+
+  function endStroke() {
+    flushPoints();
+    if (activeStroke) send(encodeAnnotationEnd(activeStroke.id));
+    clearPending();
+    activeStroke = null;
+    scheduleRedraw();
   }
 
   function onPointerUp(event) {
     if (activePointerId !== event.pointerId) return;
     event.stopPropagation();
     event.preventDefault();
-    flushPoints();
-    if (activeStroke) send(encodeAnnotationEnd(activeStroke.id));
     try { canvas.releasePointerCapture(event.pointerId); } catch {}
-    clearPending();
-    activeStroke = null;
-    redraw();
+    endStroke();
   }
 
   function onKeyDown(event) {
@@ -343,6 +353,7 @@ export function installAnnotation({ stage, video, zoom, getCurrent, showToast, t
   stage.addEventListener('wheel', swallow, { capture: true, passive: false });
   stage.addEventListener('contextmenu', swallow, { capture: true });
   window.addEventListener('keydown', onKeyDown, { capture: true });
+  window.addEventListener('blur', () => { if (activeStroke) endStroke(); });
 
   tools.addEventListener('click', (event) => {
     const target = event.target.closest('button');

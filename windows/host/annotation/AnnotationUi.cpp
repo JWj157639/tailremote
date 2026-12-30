@@ -4,8 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <gdiplus.h>
-#include <cstdio>
 
 namespace tv::annotation {
 namespace {
@@ -14,6 +14,7 @@ constexpr wchar_t kPromptClass[] = L"TailRemote.AnnotationPrompt";
 constexpr wchar_t kOverlayClass[] = L"TailRemote.AnnotationOverlay";
 constexpr UINT kPostTaskMsg = WM_APP + 40;
 constexpr UINT kTimerId = 1;
+constexpr UINT kFlushTimer = 2;
 constexpr int kIdText = 100;
 constexpr int kIdCountdown = 101;
 constexpr int kIdApprove = 102;
@@ -40,6 +41,50 @@ bool supportsCleanExclusion() {
     return false;
 }
 
+float strokeWidth(const Stroke& stroke, RECT bounds) {
+    const double displayH = std::max<LONG>(1, bounds.bottom - bounds.top);
+    return static_cast<float>(std::clamp(
+        static_cast<int>(std::lround(stroke.width * displayH / 1080.0)), 1, 64));
+}
+
+std::unique_ptr<Gdiplus::Pen> makePen(const Stroke& stroke, RECT bounds) {
+    if (stroke.colorIdx >= 8) return nullptr;
+    const bool highlighter = stroke.tool == Tool::Highlighter;
+    const float width = strokeWidth(stroke, bounds);
+    const Gdiplus::ARGB argb = kPalette[stroke.colorIdx];
+    const BYTE a = highlighter ? 90 : static_cast<BYTE>((argb >> 24) & 0xFF);
+    const Gdiplus::Color color(a, (argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
+    std::unique_ptr<Gdiplus::Pen> pen(new Gdiplus::Pen(color, highlighter ? width * 2.5f : width));
+    pen->SetLineCap(Gdiplus::LineCapRound, Gdiplus::LineCapRound, Gdiplus::DashCapRound);
+    pen->SetLineJoin(Gdiplus::LineJoinRound);
+    return pen;
+}
+
+void drawPolyline(Gdiplus::Graphics& g, Gdiplus::Pen& pen, const std::vector<Gdiplus::PointF>& pts,
+                  const Stroke& stroke, float width) {
+    if (pts.empty()) return;
+    if (pts.size() == 1) {
+        g.DrawEllipse(&pen, pts[0].X - width / 2.0f, pts[0].Y - width / 2.0f, width, width);
+        return;
+    }
+    if (stroke.tool == Tool::Arrow) {
+        g.DrawLine(&pen, pts.front(), pts.back());
+        const Gdiplus::PointF tip = pts.back();
+        const Gdiplus::PointF tail = pts[pts.size() - 2];
+        const double angle = std::atan2(tip.Y - tail.Y, tip.X - tail.X);
+        const float head = std::max(12.0f, width * 3.0f);
+        const double spread = 0.55;
+        const Gdiplus::PointF left(tip.X - static_cast<float>(head * std::cos(angle - spread)),
+                                   tip.Y - static_cast<float>(head * std::sin(angle - spread)));
+        const Gdiplus::PointF right(tip.X - static_cast<float>(head * std::cos(angle + spread)),
+                                    tip.Y - static_cast<float>(head * std::sin(angle + spread)));
+        g.DrawLine(&pen, tip, left);
+        g.DrawLine(&pen, tip, right);
+        return;
+    }
+    g.DrawLines(&pen, pts.data(), static_cast<INT>(pts.size()));
+}
+
 void destroySurface(HBITMAP& dib, HDC& memDc, HGDIOBJ& prevBitmap, void*& bits) {
     if (memDc && prevBitmap) SelectObject(memDc, prevBitmap);
     if (dib) DeleteObject(dib);
@@ -48,16 +93,6 @@ void destroySurface(HBITMAP& dib, HDC& memDc, HGDIOBJ& prevBitmap, void*& bits) 
     memDc = nullptr;
     prevBitmap = nullptr;
     bits = nullptr;
-}
-
-void centerOn(HWND window, RECT display) {
-    RECT rect{};
-    GetWindowRect(window, &rect);
-    const int w = rect.right - rect.left;
-    const int h = rect.bottom - rect.top;
-    const int left = display.left + (display.right - display.left - w) / 2;
-    const int top = display.top + (display.bottom - display.top - h) / 2;
-    SetWindowPos(window, HWND_TOPMOST, left, top, w, h, SWP_NOACTIVATE);
 }
 
 } // namespace
@@ -149,12 +184,17 @@ LRESULT CALLBACK AnnotationUi::promptProc(HWND window, UINT msg, WPARAM w, LPARA
             return 0;
         }
         if (id == kIdReject) {
+            KillTimer(window, kFlushTimer);
             KillTimer(window, kTimerId);
             if (self->statusMode_) self->controller_.onRevoke();
             else self->controller_.onReject(Status::Rejected);
             self->reset();
             return 0;
         }
+    }
+    if (msg == WM_TIMER && w == kFlushTimer) {
+        self->flushPendingPoints();
+        return 0;
     }
     if (msg == WM_TIMER && w == kTimerId) {
         const uint64_t now = GetTickCount64();
@@ -171,6 +211,7 @@ LRESULT CALLBACK AnnotationUi::promptProc(HWND window, UINT msg, WPARAM w, LPARA
         return 0;
     }
     if (msg == WM_CLOSE) {
+        KillTimer(window, kFlushTimer);
         KillTimer(window, kTimerId);
         if (self->statusMode_) self->controller_.onRevoke();
         else self->controller_.onReject(Status::Rejected);
@@ -186,7 +227,7 @@ void AnnotationUi::showPrompt(RECT bounds) {
     statusMode_ = false;
     HINSTANCE instance = GetModuleHandleW(nullptr);
     prompt_ = CreateWindowExW(
-        WS_EX_TOPMOST | WS_EX_DLGMODALFRAME, kPromptClass,
+        WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_DLGMODALFRAME, kPromptClass,
         L"TailRemote \u2014 Remote annotation request",
         WS_POPUP | WS_CAPTION | WS_SYSMENU,
         0, 0, 440, 190, nullptr, nullptr, instance, nullptr);
@@ -216,9 +257,21 @@ void AnnotationUi::showPrompt(RECT bounds) {
 
     deadlineMs_ = GetTickCount64() + kApprovalWindowMs;
     SetTimer(prompt_, kTimerId, 1000, nullptr);
-    centerOn(prompt_, bounds_);
-    ShowWindow(prompt_, SW_SHOWNA);
-    SetWindowPos(prompt_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    RECT rect{};
+    GetWindowRect(prompt_, &rect);
+    const int left = bounds_.left + (bounds_.right - bounds_.left - (rect.right - rect.left)) / 2;
+    const int top = bounds_.top + (bounds_.bottom - bounds_.top - (rect.bottom - rect.top)) / 2;
+    SetWindowPos(prompt_, HWND_TOPMOST, left, top, 0, 0,
+        SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+void AnnotationUi::placeStatusCorner() {
+    if (!prompt_) return;
+    const int w = 290, h = 86;
+    const int left = std::max<LONG>(bounds_.left, bounds_.right - w - 16);
+    const int top = std::max<LONG>(bounds_.top, bounds_.bottom - h - 16);
+    SetWindowPos(prompt_, HWND_TOPMOST, left, top, w, h,
+        SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
 void AnnotationUi::setPromptMode(bool statusMode) {
@@ -229,21 +282,19 @@ void AnnotationUi::setPromptMode(bool statusMode) {
         ShowWindow(approveBtn_, SW_HIDE);
         SetWindowTextW(textLabel_, L"Remote annotation is active on your desktop.");
         SetWindowTextW(rejectBtn_, L"End annotation");
-        SetWindowPos(prompt_, HWND_TOPMOST, 0, 0, 340, 108,
-            SWP_NOMOVE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        centerOn(prompt_, bounds_);
+        placeStatusCorner();
     }
 }
 
 void AnnotationUi::showStatus(RECT bounds) {
     bounds_ = bounds;
     setPromptMode(true);
-    ensureOverlay(bounds);
-    applyAffinity();
-    draw();
+    // No full-screen overlay is created until the first stroke arrives; DWM does
+    // not have to composite a transparent full-screen layered window while idle.
 }
 
 void AnnotationUi::reset() {
+    KillTimer(prompt_, kFlushTimer);
     KillTimer(prompt_, kTimerId);
     if (prompt_) {
         DestroyWindow(prompt_);
@@ -251,41 +302,50 @@ void AnnotationUi::reset() {
         textLabel_ = countdownLabel_ = approveBtn_ = rejectBtn_ = nullptr;
     }
     statusMode_ = false;
-    if (overlay_) ShowWindow(overlay_, SW_HIDE);
     strokes_.clear();
     active_ = Stroke{};
     hasActive_ = false;
     activeId_ = 0;
+    activeDrawn_ = 0;
     totalPoints_ = 0;
+    fullRedraw();
 }
 
 void AnnotationUi::resetStrokes(RECT bounds) {
     bounds_ = bounds;
+    KillTimer(prompt_, kFlushTimer);
     strokes_.clear();
     active_ = Stroke{};
     hasActive_ = false;
     activeId_ = 0;
+    activeDrawn_ = 0;
     totalPoints_ = 0;
-    ensureOverlay(bounds);
-    applyAffinity();
-    clearSurface();
-    draw();
+    fullRedraw();
 }
 
-void AnnotationUi::ensureOverlay(RECT bounds) {
+bool AnnotationUi::ensureOverlay(RECT bounds) {
     const int w = static_cast<int>(std::max<LONG>(1, bounds.right - bounds.left));
     const int h = static_cast<int>(std::max<LONG>(1, bounds.bottom - bounds.top));
-    if (overlay_ && width_ == w && height_ == h) return;
+    if (overlay_ && width_ == w && height_ == h) {
+        if (!IsWindowVisible(overlay_)) {
+            ShowWindow(overlay_, SW_SHOWNOACTIVATE);
+            SetWindowPos(overlay_, HWND_TOPMOST, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+        return true;
+    }
 
     if (overlay_) DestroyWindow(overlay_);
     destroySurface(dib_, memDc_, prevBitmap_, bits_);
+    overlay_ = nullptr;
+    width_ = height_ = 0;
 
     HINSTANCE instance = GetModuleHandleW(nullptr);
     overlay_ = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
         kOverlayClass, nullptr, WS_POPUP,
         bounds.left, bounds.top, w, h, nullptr, nullptr, instance, nullptr);
-    if (!overlay_) return;
+    if (!overlay_) return false;
 
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(info.bmiHeader);
@@ -298,15 +358,18 @@ void AnnotationUi::ensureOverlay(RECT bounds) {
     dib_ = CreateDIBSection(memDc_, &info, DIB_RGB_COLORS, &bits_, nullptr, 0);
     if (!memDc_ || !dib_ || !bits_) {
         destroySurface(dib_, memDc_, prevBitmap_, bits_);
-        width_ = height_ = 0;
-        return;
+        DestroyWindow(overlay_);
+        overlay_ = nullptr;
+        return false;
     }
     prevBitmap_ = SelectObject(memDc_, dib_);
+    backing_.assign(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u, 0);
     width_ = w;
     height_ = h;
     ShowWindow(overlay_, SW_SHOWNOACTIVATE);
     SetWindowPos(overlay_, HWND_TOPMOST, 0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    return true;
 }
 
 void AnnotationUi::applyAffinity() {
@@ -319,24 +382,33 @@ void AnnotationUi::applyAffinity() {
 }
 
 void AnnotationUi::clearSurface() {
-    if (!memDc_) return;
-    RECT rect{0, 0, width_, height_};
-    HBRUSH brush = CreateSolidBrush(RGB(0, 0, 0));
-    FillRect(memDc_, &rect, brush);
-    DeleteObject(brush);
+    if (memDc_) {
+        RECT rect{0, 0, width_, height_};
+        HBRUSH brush = CreateSolidBrush(RGB(0, 0, 0));
+        FillRect(memDc_, &rect, brush);
+        DeleteObject(brush);
+    }
+    if (!backing_.empty()) std::fill(backing_.begin(), backing_.end(), 0);
 }
 
-void AnnotationUi::draw() {
-    if (!overlay_ || !memDc_ || !bits_ || width_ <= 0 || height_ <= 0) return;
+void AnnotationUi::fullRedraw() {
+    if (strokes_.empty() && !hasActive_) {
+        if (overlay_ && IsWindowVisible(overlay_)) ShowWindow(overlay_, SW_HIDE);
+        if (!backing_.empty()) std::fill(backing_.begin(), backing_.end(), 0);
+        clearSurface();
+        return;
+    }
+    if (!ensureOverlay(bounds_)) return;
+    applyAffinity();
+    if (!backing_.empty()) std::fill(backing_.begin(), backing_.end(), 0);
     {
-        Gdiplus::Bitmap surface(width_, height_, width_ * 4, PixelFormat32bppPARGB,
-            static_cast<BYTE*>(bits_));
+        Gdiplus::Bitmap surface(width_, height_, width_ * 4, PixelFormat32bppPARGB, backing_.data());
         Gdiplus::Graphics g(&surface);
-        g.Clear(Gdiplus::Color(0, 0, 0, 0));
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         for (const auto& stroke : strokes_) drawStroke(g, stroke, bounds_);
         if (hasActive_) drawStroke(g, active_, bounds_);
     }
+    if (bits_ && !backing_.empty()) std::memcpy(bits_, backing_.data(), backing_.size());
     SIZE size{width_, height_};
     POINT src{0, 0};
     BLENDFUNCTION blend{};
@@ -346,48 +418,93 @@ void AnnotationUi::draw() {
     UpdateLayeredWindow(overlay_, nullptr, nullptr, &size, memDc_, &src, 0, &blend, ULW_ALPHA);
 }
 
-void AnnotationUi::drawStroke(Gdiplus::Graphics& g, const Stroke& stroke, RECT bounds) {
-    if (stroke.points.empty() || stroke.colorIdx >= 8) return;
-    const double displayH = std::max<LONG>(1, bounds.bottom - bounds.top);
-    const double scale = displayH / 1080.0;
-    const float width = static_cast<float>(std::clamp(
-        static_cast<int>(std::lround(stroke.width * scale)), 1, 64));
-    const bool highlighter = stroke.tool == Tool::Highlighter;
-    const Gdiplus::ARGB argb = kPalette[stroke.colorIdx];
-    const BYTE a = highlighter ? 90 : static_cast<BYTE>((argb >> 24) & 0xFF);
-    const Gdiplus::Color color(a, (argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
-    Gdiplus::Pen pen(color, highlighter ? width * 2.5f : width);
-    pen.SetLineCap(Gdiplus::LineCapRound, Gdiplus::LineCapRound, Gdiplus::DashCapRound);
-    pen.SetLineJoin(Gdiplus::LineJoinRound);
-
+std::vector<Gdiplus::PointF> AnnotationUi::toPixels(const Stroke& stroke, RECT bounds,
+                                                     size_t from, size_t to, RECT* dirtyOut) {
     const double spanX = std::max<LONG>(1, bounds.right - bounds.left - 1);
     const double spanY = std::max<LONG>(1, bounds.bottom - bounds.top - 1);
+    const float margin = std::max(8.0f, strokeWidth(stroke, bounds) * 4.0f) + 4.0f;
+    const size_t start = from > 0 ? from - 1 : 0;
     std::vector<Gdiplus::PointF> pts;
-    pts.reserve(stroke.points.size());
-    for (const auto& p : stroke.points) {
-        pts.emplace_back(static_cast<float>(static_cast<double>(p.x) / 65535.0 * spanX),
-                         static_cast<float>(static_cast<double>(p.y) / 65535.0 * spanY));
+    if (start >= stroke.points.size() || to <= start) return pts;
+    pts.reserve(to - start);
+    float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
+    for (size_t i = start; i < to; ++i) {
+        const float x = static_cast<float>(static_cast<double>(stroke.points[i].x) / 65535.0 * spanX);
+        const float y = static_cast<float>(static_cast<double>(stroke.points[i].y) / 65535.0 * spanY);
+        pts.emplace_back(x, y);
+        minX = std::min(minX, x); minY = std::min(minY, y);
+        maxX = std::max(maxX, x); maxY = std::max(maxY, y);
     }
-    if (pts.size() == 1) {
-        g.DrawEllipse(&pen, pts[0].X - width / 2.0f, pts[0].Y - width / 2.0f, width, width);
-        return;
+    if (dirtyOut) {
+        const LONG l = std::max<LONG>(0, static_cast<LONG>(std::floor(minX - margin)));
+        const LONG t = std::max<LONG>(0, static_cast<LONG>(std::floor(minY - margin)));
+        const LONG r = std::min<LONG>(width_, static_cast<LONG>(std::ceil(maxX + margin)) + 1);
+        const LONG b = std::min<LONG>(height_, static_cast<LONG>(std::ceil(maxY + margin)) + 1);
+        *dirtyOut = RECT{l, t, std::max(l, r), std::max(t, b)};
     }
-    if (stroke.tool == Tool::Arrow) {
-        g.DrawLine(&pen, pts.front(), pts.back());
-        const Gdiplus::PointF tip = pts.back();
-        const Gdiplus::PointF tail = pts[pts.size() - 2];
-        const double angle = std::atan2(tip.Y - tail.Y, tip.X - tail.X);
-        const float head = std::max(12.0f, width * 3.0f);
-        const double spread = 0.55;
-        const Gdiplus::PointF left(tip.X - static_cast<float>(head * std::cos(angle - spread)),
-                                   tip.Y - static_cast<float>(head * std::sin(angle - spread)));
-        const Gdiplus::PointF right(tip.X - static_cast<float>(head * std::cos(angle + spread)),
-                                    tip.Y - static_cast<float>(head * std::sin(angle + spread)));
-        g.DrawLine(&pen, tip, left);
-        g.DrawLine(&pen, tip, right);
-        return;
+    return pts;
+}
+
+void AnnotationUi::drawRange(Gdiplus::Graphics& g, const Stroke& stroke, RECT bounds,
+                             size_t from, size_t to) {
+    RECT dirty{};
+    auto pts = toPixels(stroke, bounds, from, to, &dirty);
+    if (pts.empty() || dirty.right <= dirty.left || dirty.bottom <= dirty.top) return;
+    auto pen = makePen(stroke, bounds);
+    if (!pen) return;
+    g.SetClip(Gdiplus::RectF(static_cast<float>(dirty.left), static_cast<float>(dirty.top),
+                             static_cast<float>(dirty.right - dirty.left),
+                             static_cast<float>(dirty.bottom - dirty.top)));
+    drawPolyline(g, *pen, pts, stroke, stroke.tool == Tool::Highlighter
+        ? strokeWidth(stroke, bounds) * 2.5f : strokeWidth(stroke, bounds));
+    g.ResetClip();
+}
+
+void AnnotationUi::updateDirty(const RECT& dirty) {
+    if (!overlay_ || !memDc_ || !bits_ || dirty.right <= dirty.left || dirty.bottom <= dirty.top) return;
+    SIZE size{width_, height_};
+    POINT src{0, 0};
+    BLENDFUNCTION blend{};
+    blend.BlendOp = AC_SRC_OVER;
+    blend.SourceConstantAlpha = 255;
+    blend.AlphaFormat = AC_SRC_ALPHA;
+    UPDATELAYEREDWINDOWINFO info{};
+    info.cbSize = sizeof(info);
+    info.psize = &size;
+    info.hdcSrc = memDc_;
+    info.pptSrc = &src;
+    info.pblend = &blend;
+    info.dwFlags = ULW_ALPHA;
+    info.prcDirty = &dirty;
+    UpdateLayeredWindowIndirect(overlay_, &info);
+}
+
+void AnnotationUi::flushPendingPoints() {
+    KillTimer(prompt_, kFlushTimer);
+    if (!hasActive_ || activeDrawn_ >= active_.points.size() || !overlay_ || !bits_) return;
+    const size_t from = activeDrawn_;
+    const size_t to = active_.points.size();
+    RECT update{};
+    toPixels(active_, bounds_, from, to, &update);
+    {
+        Gdiplus::Bitmap surface(width_, height_, width_ * 4, PixelFormat32bppPARGB,
+            static_cast<BYTE*>(bits_));
+        Gdiplus::Graphics g(&surface);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        drawRange(g, active_, bounds_, from, to);
     }
-    g.DrawLines(&pen, pts.data(), static_cast<INT>(pts.size()));
+    activeDrawn_ = to;
+    updateDirty(update);
+}
+
+void AnnotationUi::drawStroke(Gdiplus::Graphics& g, const Stroke& stroke, RECT bounds) {
+    if (stroke.points.empty()) return;
+    auto pen = makePen(stroke, bounds);
+    if (!pen) return;
+    RECT ignored{};
+    const auto pts = toPixels(stroke, bounds, 0, stroke.points.size(), &ignored);
+    drawPolyline(g, *pen, pts, stroke, stroke.tool == Tool::Highlighter
+        ? strokeWidth(stroke, bounds) * 2.5f : strokeWidth(stroke, bounds));
 }
 
 void AnnotationUi::applyFrame(const Frame& frame) {
@@ -396,37 +513,50 @@ void AnnotationUi::applyFrame(const Frame& frame) {
         active_ = Stroke{frame.tool, frame.colorIdx, frame.width, {{frame.x, frame.y}}};
         hasActive_ = true;
         activeId_ = frame.strokeId;
+        activeDrawn_ = 0;
         totalPoints_ = std::min(totalPoints_ + 1, kMaxTotalPoints);
-        draw();
+        fullRedraw();
+        activeDrawn_ = 1;
         return;
     }
     if (frame.kind == Kind::Points) {
-        if (!hasActive_ || frame.strokeId != activeId_) return;
+        if (!hasActive_ || frame.strokeId != activeId_ || !overlay_) return;
         const size_t room = std::min({kMaxStrokePoints - active_.points.size(),
                                       kMaxTotalPoints - totalPoints_,
                                       frame.points.size()});
+        if (room == 0) return;
         for (size_t i = 0; i < room; ++i) active_.points.push_back(frame.points[i]);
         totalPoints_ += room;
-        draw();
+        if (!prompt_) return;
+        if (!KillTimer(prompt_, kFlushTimer)) SetTimer(prompt_, kFlushTimer, 30, nullptr);
         return;
     }
     if (frame.kind == Kind::End) {
         if (!hasActive_ || frame.strokeId != activeId_) return;
-        if (strokes_.size() < kMaxStrokes) strokes_.push_back(std::move(active_));
+        flushPendingPoints();
+        if (strokes_.size() < kMaxStrokes && !backing_.empty() && width_ > 0 && height_ > 0) {
+            Gdiplus::Bitmap surface(width_, height_, width_ * 4, PixelFormat32bppPARGB, backing_.data());
+            Gdiplus::Graphics g(&surface);
+            g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            drawStroke(g, active_, bounds_);
+            strokes_.push_back(std::move(active_));
+        }
         active_ = Stroke{};
         hasActive_ = false;
-        draw();
+        activeDrawn_ = 0;
         return;
     }
     if (frame.kind == Kind::Control) {
+        KillTimer(prompt_, kFlushTimer);
         if (frame.control == Control::Undo) {
             hasActive_ = false;
             active_ = Stroke{};
+            activeDrawn_ = 0;
             if (!strokes_.empty()) {
                 totalPoints_ -= std::min(totalPoints_, strokes_.back().points.size());
                 strokes_.pop_back();
             }
-            draw();
+            fullRedraw();
         } else if (frame.control == Control::Clear) {
             resetStrokes(bounds_);
         }
@@ -434,11 +564,14 @@ void AnnotationUi::applyFrame(const Frame& frame) {
 }
 
 void AnnotationUi::closeWindows() {
+    KillTimer(prompt_, kFlushTimer);
+    KillTimer(prompt_, kTimerId);
     if (prompt_) DestroyWindow(prompt_);
     if (overlay_) DestroyWindow(overlay_);
     prompt_ = overlay_ = nullptr;
     textLabel_ = countdownLabel_ = approveBtn_ = rejectBtn_ = nullptr;
     destroySurface(dib_, memDc_, prevBitmap_, bits_);
+    backing_.clear();
     width_ = height_ = 0;
 }
 

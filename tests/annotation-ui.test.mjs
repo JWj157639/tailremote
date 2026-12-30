@@ -36,6 +36,7 @@ function el(id = '') {
     querySelectorAll() { return []; },
     contains() { return false; },
     getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; },
+    focus() {},
     setPointerCapture() {},
     releasePointerCapture() {},
     getContext() {
