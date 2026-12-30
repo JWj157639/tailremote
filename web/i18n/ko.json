@@ -155,5 +155,19 @@
   "update.reconnectingTitle": "호스트를 v{version}(으)로 업데이트 중…",
   "update.reconnectingSub": "호스트가 재시작되면 자동으로 다시 연결됩니다.",
   "update.completedToast": "호스트가 v{version}(으)로 업데이트되었습니다",
-  "update.failed": "호스트 업데이트에 실패했습니다."
+  "update.failed": "호스트 업데이트에 실패했습니다.",
+  "annotate.button": "주석",
+  "annotate.buttonTitle": "원격 데스크톱에 주석 요청",
+  "annotate.pending": "승인 대기 중…",
+  "annotate.toolsAria": "주석 도구",
+  "annotate.pen": "펜",
+  "annotate.highlighter": "형광펜",
+  "annotate.arrow": "화살표",
+  "annotate.width": "굵기",
+  "annotate.undo": "실행 취소",
+  "annotate.clear": "지우기",
+  "annotate.exit": "주석 종료",
+  "annotate.denied": "주석 요청이 거부되었습니다.",
+  "annotate.timeout": "주석 요청 시간이 초과되었습니다.",
+  "annotate.revoked": "호스트에서 주석이 종료되었습니다."
 }

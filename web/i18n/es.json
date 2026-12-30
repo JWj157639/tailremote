@@ -155,5 +155,19 @@
   "update.reconnectingTitle": "Actualizando host a v{version}…",
   "update.reconnectingSub": "Se reconectará automáticamente cuando el host se reinicie.",
   "update.completedToast": "Host actualizado a v{version}",
-  "update.failed": "Error al actualizar el host."
+  "update.failed": "Error al actualizar el host.",
+  "annotate.button": "Anotar",
+  "annotate.buttonTitle": "Solicitar anotar el escritorio remoto",
+  "annotate.pending": "Esperando…",
+  "annotate.toolsAria": "Herramientas de anotación",
+  "annotate.pen": "Bolígrafo",
+  "annotate.highlighter": "Resaltador",
+  "annotate.arrow": "Flecha",
+  "annotate.width": "Tamaño",
+  "annotate.undo": "Deshacer",
+  "annotate.clear": "Borrar",
+  "annotate.exit": "Salir de anotación",
+  "annotate.denied": "La solicitud de anotación fue denegada.",
+  "annotate.timeout": "La solicitud de anotación agotó el tiempo.",
+  "annotate.revoked": "La anotación fue finalizada en el host."
 }

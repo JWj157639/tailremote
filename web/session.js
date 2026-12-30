@@ -35,6 +35,7 @@ export function initSession({
   getInput,
   getTransfer,
   getOverlay,
+  getAnnotation,
   overlay,
 }) {
   const ov = () => overlay || getOverlay?.();
@@ -164,6 +165,7 @@ export function initSession({
       pauseResumeAttempts = 0;
       getInput().releaseAll();
       getTransfer?.()?.resetSession?.();
+      getAnnotation?.()?.reset?.();
     }
     session.pc.close();
     if (deleteRemote && id) {
@@ -296,6 +298,11 @@ export function initSession({
           channel.send(text);
           return true;
         },
+        sendAnnotation: (bytes) => {
+          if (channel.readyState !== 'open') return false;
+          channel.send(bytes);
+          return true;
+        },
         audio: prefs.audio,
         preferHdr,
         id: null,
@@ -329,6 +336,10 @@ export function initSession({
           }
           if (msg.type === 'sas-result') {
             if (msg.ok === false) getTransfer?.()?.showToast(t('sas.requiresUnlock'), 5000);
+            return;
+          }
+          if (msg.type === 'annotation-status') {
+            getAnnotation?.()?.onStatus?.(msg.code, msg.detail);
             return;
           }
           if (msg.type === 'cursor-embedded') {

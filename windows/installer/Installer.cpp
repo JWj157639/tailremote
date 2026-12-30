@@ -683,7 +683,7 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     return DefWindowProcW(w, msg, a, b);
 }
 
-} // namespace
+} // namespace installer
 
 int installer::runInstaller(HINSTANCE instance, int show) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

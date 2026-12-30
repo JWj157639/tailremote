@@ -14,7 +14,7 @@ public:
     explicit Input(RECT bounds, InputSink sink = nullptr, void* sinkCtx = nullptr,
                    PenSink penSink = nullptr, void* penSinkCtx = nullptr)
         : bounds_(bounds), sink_(sink), sinkCtx_(sinkCtx), stylus_(penSink, penSinkCtx) {}
-    RECT bounds() { std::lock_guard lock(mutex_); return bounds_; }
+    RECT bounds() const { std::lock_guard lock(mutex_); return bounds_; }
     void setBounds(RECT bounds);
     void setStylusTimeoutMs(DWORD timeoutMs) {
         std::lock_guard lock(mutex_);
@@ -38,7 +38,7 @@ private:
     RECT bounds_;
     InputSink sink_ = nullptr;
     void* sinkCtx_ = nullptr;
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     uint64_t keys_[4]{};
     uint8_t buttons_ = 0;
     uint32_t lastPointerSeq_ = 0;

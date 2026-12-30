@@ -155,5 +155,19 @@
   "update.reconnectingTitle": "ホストを v{version} に更新中…",
   "update.reconnectingSub": "ホストの再起動後、自動的に再接続します。",
   "update.completedToast": "ホストを v{version} に更新しました",
-  "update.failed": "ホストの更新に失敗しました。"
+  "update.failed": "ホストの更新に失敗しました。",
+  "annotate.button": "注釈",
+  "annotate.buttonTitle": "リモートデスクトップへの注釈を申請",
+  "annotate.pending": "承認待ち…",
+  "annotate.toolsAria": "注釈ツール",
+  "annotate.pen": "ペン",
+  "annotate.highlighter": "蛍光ペン",
+  "annotate.arrow": "矢印",
+  "annotate.width": "太さ",
+  "annotate.undo": "元に戻す",
+  "annotate.clear": "クリア",
+  "annotate.exit": "注釈を終了",
+  "annotate.denied": "注釈リクエストが拒否されました。",
+  "annotate.timeout": "注釈リクエストがタイムアウトしました。",
+  "annotate.revoked": "ホスト側で注釈が終了されました。"
 }

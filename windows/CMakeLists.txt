@@ -83,6 +83,9 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../tailrtc" "${CMAKE_CURRENT_BINAR
 add_library(rtc STATIC
   host/json/Json.cpp
   host/input/Stylus.cpp
+  host/annotation/Protocol.cpp
+  host/annotation/Controller.cpp
+  host/annotation/AnnotationUi.cpp
   host/rtc/Input.cpp
   host/rtc/RtcMedia.cpp
   host/rtc/Session.cpp
@@ -94,7 +97,7 @@ set_target_properties(rtc PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
 target_compile_definitions(rtc PUBLIC _WIN32_WINNT=0x0A00)
 target_compile_options(rtc PUBLIC /utf-8)
 target_link_libraries(rtc PUBLIC media tailrtc ws2_32 iphlpapi avrt
-  ole32 oleaut32 crypt32 bcrypt advapi32 shell32 user32 gdi32 shlwapi uuid mf mfplat mfuuid d3dcompiler dwmapi winmm wtsapi32)
+  ole32 oleaut32 crypt32 bcrypt advapi32 shell32 user32 gdi32 gdiplus shlwapi uuid mf mfplat mfuuid d3dcompiler dwmapi winmm wtsapi32)
 
 if(MSVC)
   # Keep /Ob1 on hot per-frame / per-packet TUs; compile cold control-plane TUs with /Ob0 for size.
@@ -323,8 +326,11 @@ if(TAILREMOTE_BUILD_TESTS)
   target_link_libraries(test_wgc_seh PRIVATE media)
   add_test(NAME test_wgc_seh COMMAND test_wgc_seh)
 
+  add_executable(test_annotation_protocol tests/test_annotation_protocol.cpp host/annotation/Protocol.cpp)
+  add_test(NAME test_annotation_protocol COMMAND test_annotation_protocol)
+
   if(MSVC)
-    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_stylus test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh)
+    foreach(_tv_test test_json test_capture_fit test_software_pipeline test_encoder_async test_transfer_path test_miniqr test_tailopus test_lzma_bcj test_wake_on_lan test_direct_network test_input test_stylus test_wheel test_tailnet_serve test_session_bitrate test_transfer_download test_privileged_boundaries test_peers_auth test_peer_discovery test_wgc_seh test_annotation_protocol)
       target_compile_options(${_tv_test} PRIVATE /utf-8)
     endforeach()
   endif()

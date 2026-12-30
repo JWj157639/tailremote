@@ -468,7 +468,7 @@ test('inputSender forwards repeated edge-pinned moves while deduplicating interi
   send.cancelPending();
 });
 
-test('inputSender encodes binary text (0x07) and magnify (0x08), and decodeHostMessage parses 0x10..0x16', () => {
+test('inputSender encodes binary text (0x07) and magnify (0x08), and decodeHostMessage parses 0x10..0x17', () => {
   const frames = [];
   const channel = {
     readyState: 'open',
@@ -552,9 +552,14 @@ test('inputSender encodes binary text (0x07) and magnify (0x08), and decodeHostM
     update: { state: 'error', progress: 0.42, available: '2.4.0', error: 'boom', notes: 'Release notes' },
   });
 
+  assert.deepEqual(decodeHostMessage(new Uint8Array([0x17, 0, 0])), {
+    type: 'annotation-status', code: 0, detail: 0,
+  });
+
   // Truncated / unknown frames safely return null.
   assert.equal(decodeHostMessage(new Uint8Array([])), null);
-  assert.equal(decodeHostMessage(new Uint8Array([0x17, 7, 1, 2, 3, 4])), null);
+  assert.equal(decodeHostMessage(new Uint8Array([0x17, 0])), null);
+  assert.equal(decodeHostMessage(new Uint8Array([0x18, 7, 1, 2, 3, 4])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0x10])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0x11, 10, 65])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0x12, 0, 5, 0, 0, 0, 65])), null);

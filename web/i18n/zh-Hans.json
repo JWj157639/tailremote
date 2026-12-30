@@ -155,5 +155,19 @@
   "update.reconnectingTitle": "正在将主机更新至 v{version}…",
   "update.reconnectingSub": "主机重启完成后将自动重连。",
   "update.completedToast": "主机已更新至 v{version}",
-  "update.failed": "主机更新失败。"
+  "update.failed": "主机更新失败。",
+  "annotate.button": "批注",
+  "annotate.buttonTitle": "申请在远程桌面批注",
+  "annotate.pending": "等待同意…",
+  "annotate.toolsAria": "批注工具",
+  "annotate.pen": "画笔",
+  "annotate.highlighter": "荧光笔",
+  "annotate.arrow": "箭头",
+  "annotate.width": "粗细",
+  "annotate.undo": "撤销",
+  "annotate.clear": "清空",
+  "annotate.exit": "退出批注",
+  "annotate.denied": "对方拒绝了批注请求。",
+  "annotate.timeout": "批注请求已超时。",
+  "annotate.revoked": "对方已结束批注。"
 }

@@ -1,4 +1,5 @@
 #include "Session.h"
+#include "annotation/Controller.h"
 #include "media/MediaClock.h"
 #include "media/TimerResolution.h"
 #include "Service.h"
@@ -111,6 +112,7 @@ Session::~Session() {
 
 void Session::closeSession() {
     closed_.store(true, std::memory_order_release);
+    annotation::Controller::instance().releaseSession(this);
     input_.close();
 }
 
@@ -163,6 +165,10 @@ void Session::onDataChannelMessageCb(void* ud, const uint8_t* data, size_t len) 
     auto* self = static_cast<Session*>(ud);
     if (!data || len == 0 || self->closed_.load(std::memory_order_acquire)) return;
     self->peerEventCount_.fetch_add(1, std::memory_order_relaxed);
+    if (data[0] >= 0x0Au && data[0] <= 0x0Eu) {
+        annotation::Controller::instance().onFrame(self, data, len);
+        return;
+    }
     if (data[0] >= 0x01 && data[0] <= 0x09) {
         self->input_.receiveBinary(data, len);
         if (self->textFocus_ &&
@@ -193,6 +199,7 @@ void Session::onDataChannelMessageCb(void* ud, const uint8_t* data, size_t len) 
             const uint64_t next = now == 0 ? 1ULL : now;
             if (self->lastSasReqMs_.compare_exchange_weak(
                     prev, next, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+                annotation::Controller::instance().releaseSession(self);
                 self->input_.release();
                 const bool ok = triggerRemoteSas();
                 const uint8_t frame[2] = {0x14u, ok ? uint8_t{1} : uint8_t{0}};
@@ -481,6 +488,7 @@ bool Session::switchDisplay(Display display, std::optional<int> fps, std::option
     if (textFocus_) textFocus_->cancel();
     input_.release();
     input_.setBounds(display_.bounds);
+    annotation::Controller::instance().clearForDisplayChange(this);
     return true;
 }
 
@@ -490,6 +498,7 @@ std::string Session::currentDisplayId() const {
 }
 
 void Session::displayChanged() {
+    annotation::Controller::instance().clearForDisplayChange(this);
     sendMessage("display-configuration-changed");
 }
 

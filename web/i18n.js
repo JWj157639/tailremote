@@ -1,4 +1,4 @@
-export const I18N_VERSION = '6f046e375764';
+export const I18N_VERSION = '7bb9f5cd57a3';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -97,6 +97,20 @@ const EN_DICT = {
   "toolbar.fullscreenAria": "Toggle full screen",
   "toolbar.showControls": "Show controls",
   "toolbar.remoteInput": "Remote text input",
+  "annotate.button": "Annotate",
+  "annotate.buttonTitle": "Request to annotate the remote desktop",
+  "annotate.pending": "Waiting…",
+  "annotate.toolsAria": "Annotation tools",
+  "annotate.pen": "Pen",
+  "annotate.highlighter": "Highlighter",
+  "annotate.arrow": "Arrow",
+  "annotate.width": "Size",
+  "annotate.undo": "Undo",
+  "annotate.clear": "Clear",
+  "annotate.exit": "Exit annotation",
+  "annotate.denied": "Annotation request was denied.",
+  "annotate.timeout": "Annotation request timed out.",
+  "annotate.revoked": "Remote annotation was ended on the host.",
   "panel.displays": "Displays",
   "panel.scale": "Scale",
   "panel.fit": "Fit",

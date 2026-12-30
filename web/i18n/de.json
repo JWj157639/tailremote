@@ -155,5 +155,19 @@
   "update.reconnectingTitle": "Host wird auf v{version} aktualisiert…",
   "update.reconnectingSub": "Verbindung wird nach dem Neustart automatisch wiederhergestellt.",
   "update.completedToast": "Host auf v{version} aktualisiert",
-  "update.failed": "Host-Update fehlgeschlagen."
+  "update.failed": "Host-Update fehlgeschlagen.",
+  "annotate.button": "Anmerken",
+  "annotate.buttonTitle": "Anmerkungen auf dem Remotedesktop anfragen",
+  "annotate.pending": "Warten…",
+  "annotate.toolsAria": "Anmerkungswerkzeuge",
+  "annotate.pen": "Stift",
+  "annotate.highlighter": "Textmarker",
+  "annotate.arrow": "Pfeil",
+  "annotate.width": "Größe",
+  "annotate.undo": "Rückgängig",
+  "annotate.clear": "Löschen",
+  "annotate.exit": "Anmerkung beenden",
+  "annotate.denied": "Anmerkungsanfrage wurde abgelehnt.",
+  "annotate.timeout": "Zeitüberschreitung bei der Anmerkungsanfrage.",
+  "annotate.revoked": "Anmerkung wurde auf dem Host beendet."
 }

@@ -1,3 +1,4 @@
+import { installAnnotation } from './annotation.js';
 import { api, readStorage, writeStorage } from './api.js';
 import { setAudioOffer } from './codec.js';
 import { resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
@@ -66,7 +67,7 @@ function startViewer() {
   const stage = $('stage');
   const toolbar = $('toolbar');
   const panel = $('panel');
-  let host, display, prefs, input, panels, transfer, displaySwitcher, session, overlay;
+  let host, display, prefs, input, panels, transfer, displaySwitcher, session, overlay, annotation;
   let hideTimer;
   let viewerHz = 60;
   let viewerHzPending = true;
@@ -518,6 +519,7 @@ function startViewer() {
     getInput: () => input,
     getTransfer: () => transfer,
     getOverlay: () => overlay,
+    getAnnotation: () => annotation,
   });
   overlay = initOverlay({
     getHost,
@@ -669,6 +671,14 @@ function startViewer() {
     closePanel: panels.closePanel,
     restoreStageFocus,
   });
+  annotation = installAnnotation({
+    stage,
+    video: $('screen'),
+    zoom,
+    getCurrent,
+    showToast: (msg, ms) => transfer.showToast(msg, ms),
+    t,
+  });
 
   window.addEventListener('popstate', load);
   window.addEventListener('pagehide', () => {
@@ -690,6 +700,7 @@ function startViewer() {
     const activeFS = Boolean(document.fullscreenElement);
     setLabel('full', activeFS ? t('toolbar.exitFullscreen') : t('toolbar.fullscreen'));
     if (panel.open) panels.closePanel();
+    annotation?.refreshLabel();
   });
   load();
 }

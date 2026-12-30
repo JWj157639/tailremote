@@ -155,5 +155,19 @@
   "update.reconnectingTitle": "正在將主機更新至 v{version}…",
   "update.reconnectingSub": "主機重新啟動完成後將自動重新連線。",
   "update.completedToast": "主機已更新至 v{version}",
-  "update.failed": "主機更新失敗。"
+  "update.failed": "主機更新失敗。",
+  "annotate.button": "批註",
+  "annotate.buttonTitle": "申請在遠端桌面批註",
+  "annotate.pending": "等待同意…",
+  "annotate.toolsAria": "批註工具",
+  "annotate.pen": "畫筆",
+  "annotate.highlighter": "螢光筆",
+  "annotate.arrow": "箭頭",
+  "annotate.width": "粗細",
+  "annotate.undo": "復原",
+  "annotate.clear": "清除",
+  "annotate.exit": "結束批註",
+  "annotate.denied": "對方拒絕了批註請求。",
+  "annotate.timeout": "批註請求已逾時。",
+  "annotate.revoked": "對方已結束批註。"
 }

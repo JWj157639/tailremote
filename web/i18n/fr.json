@@ -155,5 +155,19 @@
   "update.reconnectingTitle": "Mise à jour de l’hôte vers v{version}…",
   "update.reconnectingSub": "Reconnexion automatique dès le redémarrage de l’hôte.",
   "update.completedToast": "Hôte mis à jour vers v{version}",
-  "update.failed": "Échec de la mise à jour de l’hôte."
+  "update.failed": "Échec de la mise à jour de l’hôte.",
+  "annotate.button": "Annoter",
+  "annotate.buttonTitle": "Demander à annoter le bureau distant",
+  "annotate.pending": "En attente…",
+  "annotate.toolsAria": "Outils d'annotation",
+  "annotate.pen": "Stylo",
+  "annotate.highlighter": "Surligneur",
+  "annotate.arrow": "Flèche",
+  "annotate.width": "Taille",
+  "annotate.undo": "Annuler",
+  "annotate.clear": "Effacer",
+  "annotate.exit": "Quitter l'annotation",
+  "annotate.denied": "La demande d'annotation a été refusée.",
+  "annotate.timeout": "La demande d'annotation a expiré.",
+  "annotate.revoked": "L'annotation a été arrêtée sur l'hôte."
 }
